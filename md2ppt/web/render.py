@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from .themed_svg import read_themed_svg
+
 import mistune
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
@@ -14,6 +16,33 @@ from pygments.lexers import TextLexer, get_lexer_by_name
 
 _SAFE_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
 _IMAGE_SUFFIXES = {".apng", ".avif", ".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
+_STYLESHEETS = ("/assets/vendor/reveal/dist/reveal.css", "/assets/theme.css")
+# Reveal's top-level axis represents chapters and its nested axis represents
+# slides within a chapter. Match transition motion to the transposed controls.
+_TRANSITION_CSS = """
+#reveal.reveal.slide:not(.overview) .slides > section:not([data-transition]).past { transform: translateY(-150%); }
+#reveal.reveal.slide:not(.overview) .slides > section:not([data-transition]).future { transform: translateY(150%); }
+#reveal.reveal.slide:not(.overview) .slides > section > section:not([data-transition]).past { transform: translateX(-150%); }
+#reveal.reveal.slide:not(.overview) .slides > section > section:not([data-transition]).future { transform: translateX(150%); }
+"""
+# Copy button icons. player.js sets data-state="copied" or "failed" and the
+# theme CSS chooses which icon is visible.
+_ICON_ATTRS = (
+    'viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"'
+)
+_COPY_ICONS = (
+    f'<svg class="copy-icon copy-icon-copy" {_ICON_ATTRS}>'
+    '<rect x="9" y="9" width="12" height="12" rx="2"/>'
+    '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>'
+    f'<svg class="copy-icon copy-icon-copied" {_ICON_ATTRS}><path d="M20 6 9 17l-5-5"/></svg>'
+    f'<svg class="copy-icon copy-icon-failed" {_ICON_ATTRS}><path d="M18 6 6 18M6 6l12 12"/></svg>'
+)
+_SCRIPTS = (
+    "/assets/vendor/reveal/dist/reveal.js",
+    "/assets/vendor/reveal/dist/plugin/notes.js",
+    "/assets/player.js",
+)
 
 
 def _text(value):
@@ -91,12 +120,23 @@ def _render_list_nodes(nodes):
 def _render_code(token):
     raw = str(token.get("raw", ""))
     language = str(token.get("lang", "") or "").strip().split()[0:1]
+    options = {"stripnl": False, "ensurenl": False}
     try:
-        lexer = get_lexer_by_name(language[0]) if language else TextLexer()
+        lexer = get_lexer_by_name(language[0], **options) if language else TextLexer(**options)
     except Exception:
-        lexer = TextLexer()
+        lexer = TextLexer(**options)
     highlighted = highlight(raw, lexer, HtmlFormatter(nowrap=True))
-    return f'<pre class="code"><code>{highlighted}</code></pre>'
+    if not raw.endswith(("\n", "\r")):
+        highlighted = highlighted.removesuffix("\n")
+    label = _text(lexer.name) if language and not isinstance(lexer, TextLexer) else ""
+    return (
+        '<div class="code-window">'
+        f'<div class="code-window-bar"><span>{label}</span>'
+        '<button class="copy-code" type="button" title="복사" aria-label="복사">'
+        + _COPY_ICONS
+        + '<span class="copy-status sr-only" aria-live="polite"></span></button></div>'
+        f'<pre class="code"><code>{highlighted}</code></pre></div>'
+    )
 
 
 def _resolve_image(url, input_path, register_asset, diagnostics, slide_number):
@@ -104,10 +144,10 @@ def _resolve_image(url, input_path, register_asset, diagnostics, slide_number):
     absolute_windows_path = bool(re.match(r"^[A-Za-z]:[\\/]", url))
     parts = urlsplit(url) if not absolute_windows_path else None
     if parts and parts.scheme.lower() in {"http", "https"}:
-        return url
+        return url, None
     if (parts and parts.scheme) or url.startswith("//"):
         diagnostics.append(f"Slide {slide_number}: unsupported image URL: {url}")
-        return None
+        return None, None
 
     # json2slide already decoded local paths. Parsing or decoding again would
     # turn filename '#' and '%' characters into URL fragments or escapes.
@@ -119,11 +159,11 @@ def _resolve_image(url, input_path, register_asset, diagnostics, slide_number):
     image_path = image_path.resolve()
     if image_path.suffix.lower() not in _IMAGE_SUFFIXES:
         diagnostics.append(f"Slide {slide_number}: unsupported image file type: {url}")
-        return None
+        return None, None
     if not image_path.is_file():
         diagnostics.append(f"Slide {slide_number}: image not found: {url}")
-        return None
-    return register_asset(image_path)
+        return None, None
+    return register_asset(image_path), image_path
 
 
 def _render_token(token, input_path, register_asset, diagnostics, slide_number):
@@ -140,13 +180,26 @@ def _render_token(token, input_path, register_asset, diagnostics, slide_number):
     if token_type == "code":
         return _render_code(token)
     if token_type == "image":
-        src = _resolve_image(
+        src, image_path = _resolve_image(
             token.get("url", ""), input_path, register_asset, diagnostics, slide_number
         )
         alt = token.get("alt", "")
         if not src:
             return f'<div class="missing-image" role="img" aria-label="{_attr(alt)}">Image unavailable: {_text(token.get("url", ""))}</div>'
-        return f'<figure><img src="{_attr(src)}" alt="{_attr(alt)}"><figcaption>{_text(alt)}</figcaption></figure>' if alt else f'<figure><img src="{_attr(src)}" alt=""></figure>'
+        image = f'<img src="{_attr(src)}" alt="{_attr(alt)}">'
+        if image_path is not None and image_path.suffix.lower() == ".svg":
+            svg = read_themed_svg(image_path, alt)
+            if svg is not None:
+                # A viewBox provides an aspect ratio, so give the flex wrapper a width.
+                image = (
+                    '<div class="themed-svg" style="display:flex;justify-content:center;'
+                    'width:100%;max-height:100%;min-height:0">'
+                    '<template shadowrootmode="open">'
+                    '<style>svg{display:block;max-width:100%;max-height:100%}</style>'
+                    f'{svg}</template>{image}</div>'
+                )
+        caption = f'<figcaption>{_text(alt)}</figcaption>' if alt else ""
+        return f'<figure>{image}{caption}</figure>'
     if token_type == "table":
         parts = ['<div class="table-scroll"><table>']
         if token.get("head"):
@@ -244,17 +297,54 @@ def _render_body_slide(slide, body_index, screen_index, input_path, register_ass
     slot_count = max(1, len(slots))
     slot_columns = 1 if slot_count <= 1 else 2 if slot_count <= 4 else 3
     return (
-        f'<section id="slide-{screen_index + 1}" class="slide body-slide layout-{layout_class}" aria-label="Slide {slide_number}">'
+        f'<section id="slide-{screen_index + 1}" class="slide body-slide layout-{layout_class}" data-slide-number="{screen_index + 1}" aria-label="Slide {slide_number}">'
         f'<div class="slide-inner">'
         f'<header class="slide-heading">{f"<h1>{title}</h1>" if title else ""}</header>'
         f'<div class="slide-content" data-layout="{_attr(layout)}" data-slot-count="{slot_count}" data-slot-columns="{slot_columns}">{"".join(slots)}</div>'
-        '<p class="overflow-warning" aria-live="polite">글자를 줄여도 한 화면에 다 표시되지 않는 내용이 있습니다.</p>'
         + _render_notes(slide.get("notes", []))
         + "</div></section>"
     )
 
 
-def render_presentation(result, *, no_toc=False, register_asset=None, diagnostics_out=None):
+def _vertical_chapter_groups(chapters, slide_count):
+    """Map each explicit H1 chapter to its contiguous body slide range."""
+    chapter_starts = []
+    for chapter in chapters or []:
+        start = chapter.get("index")
+        if not isinstance(start, int) or isinstance(start, bool) or not 0 <= start < slide_count:
+            continue
+
+        module_indexes = {
+            module.get("index")
+            for module in chapter.get("modules", [])
+            if isinstance(module.get("index"), int)
+            and not isinstance(module.get("index"), bool)
+        }
+        # json2slide creates this synthetic entry when an H2 appears before any H1.
+        if chapter.get("title") == "제목없음" and start in module_indexes:
+            continue
+        chapter_starts.append((start, str(chapter.get("title", ""))))
+
+    chapter_starts.sort(key=lambda item: item[0])
+    groups = {}
+    for position, (start, title) in enumerate(chapter_starts):
+        end = chapter_starts[position + 1][0] if position + 1 < len(chapter_starts) else slide_count
+        if end > start:
+            groups[start] = {"title": title, "indexes": list(range(start, end))}
+    return groups
+
+
+def render_presentation(
+    result,
+    *,
+    no_toc=False,
+    register_asset=None,
+    diagnostics_out=None,
+    reload_revision=None,
+    resource_urls=None,
+    content_security_policy=None,
+    license_notice=None,
+):
     """Render one complete presentation page from a PipelineResult."""
     if register_asset is None:
         register_asset = lambda path: "/assets/unavailable"
@@ -262,8 +352,9 @@ def render_presentation(result, *, no_toc=False, register_asset=None, diagnostic
     frontmatter = slide_data.get("frontmatter") or {}
     if not isinstance(frontmatter, dict):
         frontmatter = {}
-    title_value = frontmatter.get("title") or Path(result.input_path).stem
-    title = str(title_value)
+    title_value = frontmatter.get("title")
+    title = str(title_value) if title_value else ""
+    document_title = title or Path(result.input_path).stem
     subtitle = str(frontmatter.get("subtitle") or "")
     author = str(frontmatter.get("author") or "")
 
@@ -274,12 +365,12 @@ def render_presentation(result, *, no_toc=False, register_asset=None, diagnostic
     diagnostics = list(result.diagnostics)
 
     slides = [
-        '<section id="slide-1" class="slide cover-slide" aria-label="Cover">'
+        '<section id="slide-1" class="slide cover-slide" data-slide-number="1" aria-label="Cover">'
         '<div class="cover-content">'
-        f'<p class="eyebrow">발표 자료</p><h1>{_text(title)}</h1>'
+        f'{f"<h1>{_text(title)}</h1>" if title else ""}'
         f'{f"<p class=\"subtitle\">{_text(subtitle)}</p>" if subtitle else ""}'
         f'{f"<p class=\"author\">{_text(author)}</p>" if author else ""}'
-        '</div><p class="overflow-warning" aria-live="polite">표지 내용이 한 화면에 다 표시되지 않습니다.</p></section>'
+        '</div></section>'
     ]
 
     if include_toc:
@@ -302,24 +393,35 @@ def render_presentation(result, *, no_toc=False, register_asset=None, diagnostic
                     toc_items.append("<ul>" + "".join(modules) + "</ul>")
                 toc_items.append("</li>")
         slides.append(
-            '<section id="slide-2" class="slide toc-slide" aria-label="Contents">'
-            '<div class="toc-content"><h1>목차</h1>'
+            '<section id="slide-2" class="slide toc-slide" data-slide-number="2" aria-label="Contents">'
+            '<div class="toc-content">'
             '<nav aria-label="Table of contents"><ul class="toc-list">'
             + "".join(toc_items)
-            + '</ul></nav><p class="overflow-warning" aria-live="polite">목차가 한 화면에 다 표시되지 않습니다.</p></div></section>'
+            + '</ul></nav></div></section>'
         )
 
-    for index, slide in enumerate(body_slides):
-        slides.append(
-            _render_body_slide(
-                slide,
-                index,
-                body_offset + index,
-                result.input_path,
-                register_asset,
-                diagnostics,
-            )
+    def render_body_slide(index):
+        return _render_body_slide(
+            body_slides[index],
+            index,
+            body_offset + index,
+            result.input_path,
+            register_asset,
+            diagnostics,
         )
+
+    vertical_groups = _vertical_chapter_groups(chapters, len(body_slides))
+    body_index = 0
+    while body_index < len(body_slides):
+        group = vertical_groups.get(body_index)
+        if group and len(group["indexes"]) > 1:
+            slides.append(f'<section class="slide-stack" aria-label="{_attr(group["title"])}">')
+            slides.extend(render_body_slide(index) for index in group["indexes"])
+            slides.append("</section>")
+            body_index = group["indexes"][-1] + 1
+        else:
+            slides.append(render_body_slide(body_index))
+            body_index += 1
 
     unique_diagnostics = list(dict.fromkeys(diagnostics))
     warning_list = "".join(f"<li>{_text(message)}</li>" for message in unique_diagnostics)
@@ -330,27 +432,50 @@ def render_presentation(result, *, no_toc=False, register_asset=None, diagnostic
         if warning_list
         else '<details class="diagnostics" hidden></details>'
     )
-    escaped_title = _text(title)
+    escaped_title = _text(document_title)
+    reload_meta = (
+        f'<meta name="md2ppt-revision" content="{int(reload_revision)}">'
+        if reload_revision is not None
+        else ""
+    )
+    csp_meta = (
+        f'<meta http-equiv="Content-Security-Policy" content="{_attr(content_security_policy)}">'
+        if content_security_policy
+        else ""
+    )
+    if resource_urls is None:
+        resource_urls = {url: url for url in (*_STYLESHEETS, *_SCRIPTS)}
+    stylesheets = "".join(
+        f'<link rel="stylesheet" href="{_attr(resource_urls[url])}">'
+        for url in _STYLESHEETS
+    )
+    scripts = "".join(
+        f'<script src="{_attr(resource_urls[url])}" defer></script>'
+        for url in _SCRIPTS
+    )
+    license_comment = f"\n<!--\n{license_notice}\n-->\n" if license_notice else ""
     return (
         "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">"
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{escaped_title}</title>"
-        '<link rel="stylesheet" href="/assets/vendor/reveal/dist/reveal.css">'
-        '<link rel="stylesheet" href="/assets/theme.css">'
-        "</head><body>"
-        '<main id="presentation" aria-label="Presentation">'
-        '<div id="reveal" class="reveal"><div class="slides">'
+        + csp_meta
+        + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        + reload_meta
+        + f"<title>{escaped_title}</title>"
+        + stylesheets
+        + f"<style>{_TRANSITION_CSS}</style>"
+        + license_comment
+        + "</head><body>"
+        + '<main id="presentation" aria-label="Presentation">'
+        + '<div id="reveal" class="reveal"><div class="slides">'
         + "".join(slides)
         + "</div>"
-        '<nav class="presentation-tools" aria-label="발표 도구">'
-        '<button id="fullscreen" type="button">전체 화면</button>'
-        '<button id="speaker-view" type="button">발표자 화면</button>'
-        "</nav>"
-        '<p id="player-status" class="sr-only" aria-live="polite"></p>'
-        "</div>"
+        + '<nav class="presentation-tools" aria-label="발표 도구">'
+        + '<button id="fullscreen" type="button">전체 화면</button>'
+        + '<button id="speaker-view" type="button">발표자 화면</button>'
+        + "</nav>"
+        + '<p id="player-status" class="sr-only" aria-live="polite"></p>'
+        + "</div>"
         + warnings_html
         + "</main>"
-        '<script src="/assets/vendor/reveal/dist/reveal.js" defer></script>'
-        '<script src="/assets/vendor/reveal/dist/plugin/notes.js" defer></script>'
-        '<script src="/assets/player.js" defer></script></body></html>'
+        + scripts
+        + '</body></html>'
     )

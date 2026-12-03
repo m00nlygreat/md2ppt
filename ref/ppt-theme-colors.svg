@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="392" viewBox="0 0 960 392"
+     role="img" aria-labelledby="title">
+  <title id="title">PowerPoint 테마 색상 견본</title>
+  <style>
+    svg {
+      --svg4ppt-fallback-font-body: "Segoe UI", "Malgun Gothic", sans-serif;
+      font-family: var(--font-body, var(--svg4ppt-fallback-font-body));
+      --svg4ppt-fallback-dark-1: #18212F;
+      --svg4ppt-fallback-light-1: #FFFFFF;
+      --svg4ppt-fallback-dark-2: #344760;
+      --svg4ppt-fallback-light-2: #F1F4F8;
+
+      --svg4ppt-fallback-accent-1: #3264B4;
+      --svg4ppt-fallback-accent-2: #C45430;
+      --svg4ppt-fallback-accent-3: #3B7D5F;
+      --svg4ppt-fallback-accent-4: #7452A0;
+      --svg4ppt-fallback-accent-5: #24808B;
+      --svg4ppt-fallback-accent-6: #BE831D;
+
+      --svg4ppt-fallback-hyperlink: #155BC2;
+      --svg4ppt-fallback-followed-hyperlink: #833D81;
+    }
+
+    text {
+      fill: var(--dark-1, var(--svg4ppt-fallback-dark-1));
+    }
+
+    .heading {
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .label {
+      font-size: 14px;
+    }
+
+    .swatch {
+      stroke: var(--dark-1, var(--svg4ppt-fallback-dark-1));
+      stroke-opacity: 0.16;
+    }
+
+    .palette-row > g:nth-of-type(2) { --column-delay: 170ms; }
+    .palette-row > g:nth-of-type(3) { --column-delay: 340ms; }
+    .palette-row > g:nth-of-type(4) { --column-delay: 510ms; }
+    .palette-row > g:nth-of-type(5) { --column-delay: 680ms; }
+    .palette-row > g:nth-of-type(6) { --column-delay: 850ms; }
+    .accent-row { --row-delay: 200ms; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .swatch {
+        animation: swatch-lift 3s ease-in-out infinite;
+        animation-delay: calc(var(--row-delay, 0ms) + var(--column-delay, 0ms));
+      }
+    }
+
+    @keyframes swatch-lift {
+      0%, 36%, 100% { transform: translateY(0); }
+      16% { transform: translateY(-8px); }
+    }
+  </style>
+
+  <rect width="960" height="392" style="fill: var(--light-2, var(--svg4ppt-fallback-light-2))"/>
+
+  <g class="palette-row">
+    <text class="heading" x="32" y="42">텍스트·배경</text>
+    <g transform="translate(32 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--dark-1, var(--svg4ppt-fallback-dark-1))"/>
+      <text class="label" y="119">Dark 1</text>
+    </g>
+    <g transform="translate(184 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--light-1, var(--svg4ppt-fallback-light-1))"/>
+      <text class="label" y="119">Light 1</text>
+    </g>
+    <g transform="translate(336 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--dark-2, var(--svg4ppt-fallback-dark-2))"/>
+      <text class="label" y="119">Dark 2</text>
+    </g>
+    <g transform="translate(488 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--light-2, var(--svg4ppt-fallback-light-2))"/>
+      <text class="label" y="119">Light 2</text>
+    </g>
+    <text class="heading" x="640" y="42">링크</text>
+    <g transform="translate(640 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--hyperlink, var(--svg4ppt-fallback-hyperlink))"/>
+      <text class="label" y="119">Hyperlink</text>
+    </g>
+    <g transform="translate(792 58)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--followed-hyperlink, var(--svg4ppt-fallback-followed-hyperlink))"/>
+      <text class="label" y="119">Followed Hyperlink</text>
+    </g>
+  </g>
+
+  <g class="palette-row accent-row">
+    <text class="heading" x="32" y="225">강조색</text>
+    <g transform="translate(32 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-1, var(--svg4ppt-fallback-accent-1))"/>
+      <text class="label" y="119">Accent 1</text>
+    </g>
+    <g transform="translate(184 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-2, var(--svg4ppt-fallback-accent-2))"/>
+      <text class="label" y="119">Accent 2</text>
+    </g>
+    <g transform="translate(336 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-3, var(--svg4ppt-fallback-accent-3))"/>
+      <text class="label" y="119">Accent 3</text>
+    </g>
+    <g transform="translate(488 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-4, var(--svg4ppt-fallback-accent-4))"/>
+      <text class="label" y="119">Accent 4</text>
+    </g>
+    <g transform="translate(640 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-5, var(--svg4ppt-fallback-accent-5))"/>
+      <text class="label" y="119">Accent 5</text>
+    </g>
+    <g transform="translate(792 241)">
+      <rect class="swatch" width="136" height="96" rx="10" style="fill: var(--accent-6, var(--svg4ppt-fallback-accent-6))"/>
+      <text class="label" y="119">Accent 6</text>
+    </g>
+  </g>
+</svg>

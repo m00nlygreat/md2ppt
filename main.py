@@ -53,7 +53,9 @@ def _pptx_main(argv=None):
             os.environ["JSON2PPTX_OUTPUT"] = output_file
             os.environ["JSON2PPTX_RETURN_PPTX"] = "1"
             os.environ["JSON2PPTX_TOC"] = "0" if args.no_toc else "1"
-            pptx_obj = json2pptx_main(data=result.slide_data)
+            pptx_obj = json2pptx_main(
+                data=result.slide_data, image_base_dir=os.path.dirname(result.input_path)
+            )
             print(f"Saving PPTX file: {output_file}")
             pptx_obj.save(output_file)
         print(f"Successfully converted {args.input} to {output_file}")

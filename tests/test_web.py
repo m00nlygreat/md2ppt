@@ -6,6 +6,8 @@ import os
 import tempfile
 import threading
 import unittest
+from base64 import b64decode
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import quote, unquote
 from urllib.request import urlopen
@@ -146,6 +148,82 @@ print("안녕")
         self.assertNotIn('aria-label="Contents"', html)
         self.assertIn('id="slide-2" class="slide body-slide', html)
 
+    def test_export_html_bundles_local_assets_and_theme_without_starting_server(self):
+        theme = self.root / "테마.css"
+        theme.write_text('@import "sub/색상.css";\n.reveal { color: red; }', encoding="utf-8")
+        (self.root / "sub" / "색상.css").write_text(
+            '.cover-slide { background-image: url("../images/벡터.svg"); }',
+            encoding="utf-8",
+        )
+        remote_url = "https://example.com/image.png"
+        with self.document.open("a", encoding="utf-8") as document:
+            document.write(f"\n![]({remote_url})\n")
+        output = Path(self.temp.name) / "공유 자료.html"
+        args = [
+            "-i", str(self.document), "--export-html", str(output),
+            "--theme", str(theme), "--no-toc",
+        ]
+        with (
+            patch("md2ppt.web.server.PresentationHTTPServer") as server,
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(serve_main(args), 0)
+            server.assert_not_called()
+
+        html = output.read_text(encoding="utf-8")
+        self.assertNotIn('aria-label="Contents"', html)
+        self.assertNotIn('name="md2ppt-revision"', html)
+        self.assertNotIn('src="/assets/', html)
+        self.assertNotIn('href="/assets/', html)
+        self.assertEqual(html.count('<script src="data:text/javascript;'), 3)
+        self.assertIn(f'src="{remote_url}"', html)
+        self.assertIn("두 번째 발표 노트", html)
+        self.assertIn("Copyright (C) 2011-2026 Hakim El Hattab", html)
+        self.assertIn("data:image/png;base64,ZmFrZS1wbmctZGF0YQ==", html)
+        self.assertIn("data:image/svg+xml;base64,", html)
+        stylesheets = re.findall(r'<link rel="stylesheet" href="data:text/css;[^,]+,([^"]+)"', html)
+        self.assertEqual(len(stylesheets), 2)
+        exported_theme = b64decode(stylesheets[1]).decode("utf-8")
+        self.assertIn(".reveal { color: red; }", exported_theme)
+        imported_css = re.search(r"@import \"data:text/css;[^,]+,([^\"]+)\"", exported_theme)
+        self.assertIsNotNone(imported_css)
+        self.assertIn(
+            '.cover-slide { background-image: url("data:image/svg+xml;base64,',
+            b64decode(imported_css.group(1)).decode("utf-8"),
+        )
+
+    def test_local_themed_svg_is_inlined_with_an_image_fallback(self):
+        from md2ppt.web.themed_svg import read_themed_svg
+
+        sample = Path(__file__).resolve().parents[1] / "ref" / "ppt-theme-colors.svg"
+        svg = self.root / "theme.svg"
+        source = sample.read_text(encoding="utf8").replace(' width="960" height="392"', "", 1)
+        svg.write_text(source, encoding="utf8")
+        deck = self.root / "theme.md"
+        deck.write_text("# Theme\n\n![Palette](theme.svg)\n", encoding="utf8")
+        result = build_slide_data(deck)
+        page = render_presentation(result, register_asset=lambda _: "/assets/palette")
+        self.assertIn('<template shadowrootmode="open">', page)
+        self.assertRegex(page, r'<div class="themed-svg" style="[^"]*;width:100%;')
+        self.assertIn('aria-label="Palette"', page)
+        self.assertIn('<img src="/assets/palette" alt="Palette">', page)
+
+        svg.write_text(source.replace("</svg>", '<image href="https://example.com/image.png"/></svg>'), encoding="utf8")
+        self.assertIsNone(read_themed_svg(svg, "Palette"))
+        page = render_presentation(result, register_asset=lambda _: "/assets/palette")
+        self.assertNotIn('shadowrootmode=', page)
+        self.assertIn('<img src="/assets/palette" alt="Palette">', page)
+
+    def test_export_html_refuses_to_replace_a_source_file(self):
+        original = self.document.read_bytes()
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            exit_code = serve_main(["-i", str(self.document), "--export-html", str(self.document)])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("would overwrite an input file", errors.getvalue())
+        self.assertEqual(self.document.read_bytes(), original)
+
     def test_renderer_preserves_image_filename_characters_and_remote_urls(self):
         filenames = ("해시#파일.png", "공백%20파일.png", "사진%23파일.png")
         image_paths = [self.root / "images" / name for name in filenames]
@@ -235,13 +313,18 @@ print("안녕")
                 self.assertIn(b"<svg", response.read())
             with urlopen(base + "/assets/theme.css") as response:
                 self.assertEqual(response.headers["Content-Type"], "text/css; charset=utf-8")
-                self.assertIn(b"--stage-width: 1280px", response.read())
+                theme_css = response.read()
+                self.assertIn(b"--stage-width: 1280px", theme_css)
+                self.assertIn(b':root[data-color-scheme="dark"]', theme_css)
+                self.assertIn(b".reveal.overview .slides section.slide.present", theme_css)
             with urlopen(base + "/assets/player.js") as response:
                 player = response.read().decode("utf-8")
                 self.assertIn("window.Reveal.initialize(config)", player)
                 self.assertIn("scrollActivationWidth: null", player)
                 self.assertNotIn('classList.toggle("active"', player)
                 self.assertNotIn("--stage-scale", player)
+                self.assertIn('key === "d"', player)
+                self.assertIn("md2ppt-color-scheme", player)
             for path, content_type in (
                 ("/assets/vendor/reveal/dist/reveal.js", "text/javascript; charset=utf-8"),
                 ("/assets/vendor/reveal/dist/reveal.css", "text/css; charset=utf-8"),

@@ -18,8 +18,11 @@ def flatten_markdown(
     is_root=True,
     diagnostics=None,
     _stack=None,
+    dependencies=None,
 ):
     filepath = os.path.abspath(filepath)
+    if dependencies is not None:
+        dependencies.add(filepath)
     base_path = os.path.abspath(base_path or os.path.dirname(filepath))
     export_base_path = os.path.abspath(export_base_path or base_path)
     stack = list(_stack or [])
@@ -63,6 +66,8 @@ def flatten_markdown(
             # Decode URL-encoded characters (e.g., %20 -> space)
             embedded_path = urllib.parse.unquote(embedded_path)
             embedded_full_path = os.path.abspath(os.path.join(base_path, embedded_path))
+            if dependencies is not None:
+                dependencies.add(embedded_full_path)
             if os.path.isfile(embedded_full_path):
                 # 하위 마크다운 처리 시 is_root=False로 설정
                 embedded_content = flatten_markdown(embedded_full_path, 
@@ -70,7 +75,8 @@ def flatten_markdown(
                                                  export_base_path,
                                                  is_root=False,
                                                  diagnostics=diagnostics,
-                                                 _stack=stack)
+                                                 _stack=stack,
+                                                 dependencies=dependencies)
                 flattened_content.append(embedded_content)
             else:
                 if diagnostics is not None:
@@ -80,7 +86,7 @@ def flatten_markdown(
                 flattened_content.append(f"<!-- Embedded file not found: {embedded_path} -->")
         else:
             # Check if the line is an image reference
-            image_match = re.match(r'^!\[.*\]\((.*\.(png|jpg|jpeg|gif|svg|webp))\)$', line)
+            image_match = re.match(r'^!\[.*\]\(<?(.+\.(?:png|jpg|jpeg|gif|svg|webp))>?\)$', line, re.IGNORECASE)
             if image_match:
                 image_path = image_match.group(1)
                 parsed_image = urllib.parse.urlsplit(image_path)
@@ -93,18 +99,24 @@ def flatten_markdown(
                     image_path if os.path.isabs(image_path)
                     else os.path.join(base_path, image_path)
                 )
+                if dependencies is not None:
+                    dependencies.add(image_full_path)
                 if diagnostics is not None and not os.path.isfile(image_full_path):
                     diagnostics.append(
                         f"{filepath}:{i + 1}: Image not found: {image_path}"
                     )
                 # Create a new relative path from the export base path
-                new_relative_path = os.path.relpath(image_full_path, export_base_path)
+                try:
+                    new_relative_path = os.path.relpath(image_full_path, export_base_path)
+                except ValueError:  # An absolute path on another Windows drive.
+                    new_relative_path = image_full_path
                 # Keep URL paths portable while encoding filename characters.
                 new_relative_path = urllib.parse.quote(
                     new_relative_path.replace('\\', '/'), safe='/@:+-._~'
                 )
                 # Reconstruct the line with the updated image path
-                updated_line = re.sub(r'\(.*\.(png|jpg|jpeg|gif|svg|webp)\)', lambda m: f'({new_relative_path})', line)
+                start, end = image_match.span(1)
+                updated_line = line[:start] + new_relative_path + line[end:]
                 flattened_content.append(updated_line)
             else:
                 flattened_content.append(line)

@@ -3,10 +3,12 @@ import os
 import re
 import argparse
 from enum import Enum
+from pathlib import Path
+from urllib.parse import urlsplit
 from pptx import Presentation
 from PIL import Image
 from pptx.enum.dml import MSO_THEME_COLOR
-from pptx.enum.shapes import PP_PLACEHOLDER
+from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from utils.util import unbullet, orderify, set_highlight, dict_shape, clear_slides, link_to_slide, boldify
 from utils.expand import expand
@@ -89,7 +91,7 @@ def get_slide_layout_enum(prs):
     SlideLayoutEnum = Enum("SlideLayoutEnum", layout_members)
     return SlideLayoutEnum
 
-def convert_json_to_pptx(prs, data, layouts, toc=1):
+def convert_json_to_pptx(prs, data, layouts, toc=1, *, image_base_dir=None):
     def get_content_placeholder(slide_obj):
         for placeholder in slide_obj.placeholders:
             if placeholder.placeholder_format.type != PP_PLACEHOLDER.TITLE:
@@ -176,7 +178,9 @@ def convert_json_to_pptx(prs, data, layouts, toc=1):
                     continue
 
                 for token in pholder_data:
-                    pl_after = process_token(current_placeholder, token, current_slide)
+                    pl_after = process_token(
+                        current_placeholder, token, current_slide, image_base_dir=image_base_dir
+                    )
                     # image이면 picture shape, 텍스트이면 placeholder가 들어있게 될 것.
             else:
                 print(f"Error: Placeholder index {pholder_no} exceeds available placeholders.")
@@ -199,7 +203,7 @@ def convert_json_to_pptx(prs, data, layouts, toc=1):
         # align 적용
         for i, shape in enumerate(shapes):
             align = shape.get("align", False)
-            if align:
+            if align and shapes_no_title[i].shape_type != MSO_SHAPE_TYPE.GROUP:
                 width, height = shape['width'], shape['height']
                 new_sizloc = calc_align(current_placeholder, width, height, align)
                 foo = shapes_no_title[i]
@@ -328,7 +332,7 @@ def calc_align(p, width, height, align=5):
         }
     return align_to
 
-def process_token(current_placeholder, token, current_slide):
+def process_token(current_placeholder, token, current_slide, *, image_base_dir=None):
 
     match(token.get("type", "")):
         case "paragraph":
@@ -364,6 +368,24 @@ def process_token(current_placeholder, token, current_slide):
                 # p.text = token.get("lang","plaintext")+'\n'+ token.get("raw", "")
         case "image":
             url = token.get("url", "")
+            if Path(url).suffix.lower() == ".svg" and urlsplit(url).scheme.lower() not in {"http", "https"}:
+                from md2ppt.svg import prepare_svg
+
+                path = Path(image_base_dir or ".", url)
+                try:
+                    drawing = prepare_svg(path, current_slide, placeholder=current_placeholder)
+                    metadata = layout_placeholder_metadata(current_placeholder, current_slide.slide_layout)
+                    bounds = calc_align(
+                        current_placeholder, drawing.width, drawing.height, metadata.get("align", 5)
+                    )
+                    group = drawing.add_to_slide(current_slide, **bounds)
+                    group.name = path.name
+                except Exception as error:
+                    print(f"Error: SVG '{url}' could not be converted: {error}")
+                    return current_placeholder
+
+                remove_shape(current_placeholder)
+                return group
             
             try:
                 i = Image.open(url)
@@ -577,7 +599,7 @@ def add_title_slide(prs, frontmatter):
 
     apply_named_shapes(slide, title_slide_layout, frontmatter_named_shapes(frontmatter))
 
-def main(data=None, argv=None):
+def main(data=None, argv=None, *, image_base_dir=None):
     parser = argparse.ArgumentParser(
         description="Convert JSON to PPTX using python-pptx"
     )
@@ -655,7 +677,9 @@ def main(data=None, argv=None):
         # print(f"{layout.name} = {layout.value}")
 
     # JSON 데이터를 기반으로 PPTX 변환 로직 실행
-    convert_json_to_pptx(prs, data, layouts=layouts, toc=0 if args.no_toc else 1)
+    convert_json_to_pptx(
+        prs, data, layouts=layouts, toc=0 if args.no_toc else 1, image_base_dir=image_base_dir
+    )
 
     # Presentation 객체 반환 모드
     if args.return_pptx:

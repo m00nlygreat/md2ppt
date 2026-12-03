@@ -16,6 +16,7 @@ class PipelineResult:
     markdown_data: dict
     slide_data: dict
     diagnostics: list[str]
+    dependencies: tuple[str, ...] = ()
 
 
 def _save_debug_data(data, filename):
@@ -35,9 +36,15 @@ def build_slide_data(input_path, *, debug=False, debug_dir="debug", verbose=Fals
         raise FileNotFoundError(f"Input Markdown file not found: {input_path}")
 
     diagnostics = []
+    dependencies = set()
     if verbose:
         print(f"Flattening Markdown file: {input_path}")
-    flattened = flatten_markdown(input_path, is_root=True, diagnostics=diagnostics)
+    flattened = flatten_markdown(
+        input_path,
+        is_root=True,
+        diagnostics=diagnostics,
+        dependencies=dependencies,
+    )
     if debug:
         _save_debug_data(
             flattened,
@@ -68,4 +75,5 @@ def build_slide_data(input_path, *, debug=False, debug_dir="debug", verbose=Fals
         markdown_data=markdown_data,
         slide_data=slide_data,
         diagnostics=diagnostics,
+        dependencies=tuple(sorted(dependencies)),
     )
