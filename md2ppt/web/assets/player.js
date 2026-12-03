@@ -167,6 +167,22 @@
     });
   }
 
+  function navigateDirection(direction) {
+    whenRevealReady(() => {
+      const reveal = window.Reveal;
+      // Reveal's up and down are the presentation's horizontal axis.
+      if (reveal.isOverview() || direction === "left" || direction === "right") {
+        reveal[direction]();
+      } else if (direction === "up") {
+        reveal.prev();
+      } else {
+        const { down, right } = reveal.availableRoutes(true);
+        if (down) reveal.down();
+        else if (right) reveal.slide(reveal.getIndices().h + 1, 0);
+      }
+    });
+  }
+
   function flushPendingRevealActions() {
     revealReady = true;
     while (pendingRevealActions.length) pendingRevealActions.shift()();
@@ -215,31 +231,31 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       toggleColorScheme();
-    } else if (revealReady && keyboardAllowed(event) && !event.shiftKey) {
+    } else if (keyboardAllowed(event)) {
       const directions = {
         arrowleft: "up", arrowright: "down", arrowup: "left", arrowdown: "right",
       };
       const direction = directions[key];
-      if (direction) {
+      if (direction && !event.shiftKey) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        window.Reveal[direction]();
-      }
-    } else if (!revealReady && keyboardAllowed(event)) {
-      const previous = key === "arrowleft" || key === "arrowup" || key === "pageup"
-        || (key === " " && event.shiftKey);
-      const next = key === "arrowright" || key === "arrowdown" || key === "pagedown"
-        || (key === " " && !event.shiftKey);
-      if (previous || next) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        navigateReveal(previous ? -1 : 1);
+        navigateDirection(direction);
+      } else if (!revealReady) {
+        const previous = key === "arrowleft" || key === "arrowup" || key === "pageup"
+          || (key === " " && event.shiftKey);
+        const next = key === "arrowright" || key === "arrowdown" || key === "pagedown"
+          || (key === " " && !event.shiftKey);
+        if (previous || next) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          navigateReveal(previous ? -1 : 1);
+        }
       }
     }
   }, true);
 
   // Reveal's horizontal stacks represent chapters; transpose touch navigation
-  // so a horizontal swipe moves within a chapter, like the arrow keys.
+  // so horizontal swipes follow the same slide order as the arrow keys.
   let touchStart = null;
   revealRoot.addEventListener("touchstart", (event) => {
     if (event.touches.length !== 1 || isInteractiveTarget(event.target)) {
@@ -260,7 +276,7 @@
     const direction = Math.abs(dx) > Math.abs(dy)
       ? (dx < 0 ? "down" : "up")
       : (dy < 0 ? "right" : "left");
-    whenRevealReady(() => window.Reveal?.[direction]());
+    navigateDirection(direction);
   }, { passive: true });
   revealRoot.addEventListener("touchcancel", () => { touchStart = null; }, { passive: true });
 

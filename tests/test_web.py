@@ -43,9 +43,9 @@ author: 발표자
 ---
 # 첫 장
 
-[note]: # (발표자 **비공개** [위험 링크](javascript:alert(1)) <script>alert(2)</script>)
+[note]: # (발표자 **비공개** [참고](https://example.com/notes "참고 제목") [위험 링크](javascript:alert(1)) <script>alert(2)</script>)
 
-본문 **굵게**, *기울임*, `코드`, [안전한 링크](https://example.com), [위험한 링크](javascript:alert(1)). `<img src=x onerror=alert(1)>`
+본문 **굵게**, *기울임*, `코드`, [안전한 링크](https://example.com), [위험한 링크](javascript:alert(1)), [표지로](#/slide-1). `<img src=x onerror=alert(1)>`
 
 ![](images/테스트 파일.png)
 
@@ -123,9 +123,10 @@ print("안녕")
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertNotIn("<img src=x onerror=alert(1)>", html)
         self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
-        self.assertIn('href="https://example.com"', html)
+        self.assertIn('<a href="https://example.com" target="_blank" rel="noopener noreferrer">', html)
+        self.assertIn('<a href="#/slide-1" rel="noopener noreferrer">표지로</a>', html)
         self.assertNotIn('href="javascript:', html)
-        self.assertIn('href="#/slide-3"', html)
+        self.assertIn('<a href="#/slide-3">첫 장</a>', html)
         self.assertIn("문서 점검", html)
         self.assertIn("class=\"code\"", html)
         self.assertIn("안쪽 항목", html)
@@ -134,6 +135,10 @@ print("안녕")
         self.assertNotIn(" style=", html)
         self.assertEqual(html.count('<aside class="notes">'), 2)
         self.assertIn("발표자 <strong>비공개</strong>", html)
+        self.assertIn(
+            '<a href="https://example.com/notes" target="_blank" rel="noopener noreferrer" title="참고 제목">',
+            html,
+        )
         self.assertIn("&lt;script&gt;alert(2)&lt;/script&gt;", html)
         self.assertNotIn('href="javascript:', html)
         self.assertLess(html.index("발표자 <strong>비공개</strong>"), html.index("두 번째 발표 노트"))

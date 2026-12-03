@@ -65,6 +65,12 @@ def _safe_link(url):
     return url
 
 
+def _render_link(content, href, title=None):
+    target = ' target="_blank"' if href and not href.startswith("#") else ""
+    title_attr = f' title="{_attr(title)}"' if title else ""
+    return f'<a href="{_attr(href)}"{target} rel="noopener noreferrer"{title_attr}>{content}</a>'
+
+
 def _render_runs(runs):
     rendered = []
     for run in runs or []:
@@ -77,7 +83,7 @@ def _render_runs(runs):
             content = f"<em>{content}</em>"
         href = _safe_link(run.get("hyperlink"))
         if href:
-            content = f'<a href="{_attr(href)}" rel="noopener noreferrer">{content}</a>'
+            content = _render_link(content, href)
         rendered.append(content)
     return "".join(rendered)
 
@@ -239,11 +245,7 @@ class _SafeNotesRenderer(mistune.HTMLRenderer):
         safe_url = _safe_link(url)
         if safe_url is None:
             return text
-        title_attr = f' title="{_attr(title)}"' if title else ""
-        return (
-            f'<a href="{_attr(safe_url)}" rel="noopener noreferrer"{title_attr}>'
-            f"{text}</a>"
-        )
+        return _render_link(text, safe_url, title)
 
     def image(self, text, url, title=None):
         # Note images are not registered as slide assets. Keep their safe alt text.
